@@ -1,0 +1,193 @@
+-- Query 1 — Available Vehicles
+-- Question: List all available vehicles along with their type, fuel type, and current location.
+
+SELECT VIN, License_Plate, Model, Type, Fuel_Type, Capacity_kg, Current_Location
+FROM   Vehicle
+WHERE  Status = 'Available'
+ORDER BY Capacity_kg DESC;
+
+-- Query 2 — In-Transit Shipments with Client Details
+-- Question: Find all shipments currently In-Transit along with the client name and delivery address.
+
+SELECT s.Shipment_ID, c.Name AS Client_Name, s.Cargo_Description,
+       s.Weight_kg, s.Status, s.Delivery_Address
+FROM   Shipment s
+JOIN   Client c ON s.Client_ID = c.Client_ID
+WHERE  s.Status = 'In-Transit';
+
+-- Query 3 — Trip Count Per Driver
+-- Question: For each driver, list the total and completed trip count, ordered by most trips first.
+
+SELECT d.License_No, d.Name, d.License_Type,
+       COUNT(t.Trip_ID) AS Total_Trips,
+       SUM(CASE WHEN t.Status = 'Completed' THEN 1 ELSE 0 END) AS Completed_Trips
+FROM   Driver d
+LEFT JOIN Trip t ON d.License_No = t.Driver_License
+GROUP BY d.License_No, d.Name, d.License_Type
+ORDER BY Total_Trips DESC;
+
+-- Query 4 — Total Fuel Cost Per Vehicle
+-- Question: Find the total fuel cost and total litres consumed per vehicle.
+
+SELECT v.VIN, v.License_Plate, v.Model,
+       COUNT(fl.Log_ID)   AS Refuel_Count,
+       SUM(fl.Quantity_L) AS Total_Fuel_L,
+       SUM(fl.Cost)       AS Total_Fuel_Cost
+FROM   Vehicle v
+JOIN   Fuel_Log fl ON v.VIN = fl.VIN
+GROUP BY v.VIN, v.License_Plate, v.Model
+ORDER BY Total_Fuel_Cost DESC;
+
+-- Query 5 — All Shipments Per Client (Left Join)
+-- Question: List all shipments per client. Show clients even if they have no shipments.
+
+SELECT c.Client_ID, c.Name AS Client_Name, c.Phone,
+       s.Shipment_ID, s.Cargo_Description, s.Status
+FROM   Client c
+LEFT JOIN Shipment s ON c.Client_ID = s.Client_ID
+ORDER BY c.Client_ID, s.Status;
+
+-- Query 6 — Drivers Never Assigned a Trip
+-- Question: Find all drivers who have NEVER been assigned any trip (uses NOT EXISTS).
+
+SELECT d.License_No, d.Name, d.License_Type, d.Experience_Years
+FROM   Driver d
+WHERE NOT EXISTS (
+    SELECT 1 FROM Trip t
+    WHERE  t.Driver_License = d.License_No
+);
+
+-- Query 7 — Most Used Routes
+-- Question: List all routes with the number of times each has been assigned to a trip.
+
+SELECT r.Route_ID, r.Origin, r.Destination, r.Distance_km,
+       COUNT(t.Trip_ID) AS Times_Used
+FROM   Route r
+LEFT JOIN Trip t ON r.Route_ID = t.Route_ID
+GROUP BY r.Route_ID, r.Origin, r.Destination, r.Distance_km
+ORDER BY Times_Used DESC;
+
+-- Query 8 — Vehicles Overdue for Maintenance
+-- Question: Find vehicles whose current odometer reading has exceeded the last scheduled Next_Due_km.
+
+SELECT v.VIN, v.License_Plate, v.Model, v.Odometer,
+       m.Next_Due_km, m.Next_Due_Date,
+       (v.Odometer - m.Next_Due_km) AS Overdue_km
+FROM Vehicle v
+JOIN LATERAL (
+    SELECT *
+    FROM Maintenance m
+    WHERE m.VIN = v.VIN
+    ORDER BY m.Maintenance_Date DESC
+    LIMIT 1
+) m ON TRUE
+WHERE m.Next_Due_km <= v.Odometer
+ORDER BY Overdue_km DESC;
+
+-- Query 9 — Full Trip Details with Shipment Count
+-- Question: List every trip with its vehicle, driver, route, status, and number of shipments carried.
+
+SELECT t.Trip_ID, v.License_Plate, d.Name AS Driver_Name,
+       r.Origin, r.Destination, t.Status,
+       t.Est_Departure, t.Act_Arrival,
+       COUNT(ts.Shipment_ID) AS Shipments_Carried
+FROM   Trip t
+JOIN   Vehicle v        ON t.VIN            = v.VIN
+JOIN   Driver  d        ON t.Driver_License = d.License_No
+JOIN   Route   r        ON t.Route_ID       = r.Route_ID
+LEFT JOIN Trip_Shipment ts ON t.Trip_ID     = ts.Trip_ID
+GROUP BY t.Trip_ID, v.License_Plate, d.Name,
+         r.Origin, r.Destination, t.Status,
+         t.Est_Departure, t.Act_Arrival
+ORDER BY t.Est_Departure;
+
+-- Query 10 — Total Cargo Weight Per Trip with Overload Check
+-- Question: Find total cargo weight per trip and flag any trip exceeding the vehicle capacity.
+
+SELECT t.Trip_ID, v.License_Plate, v.Capacity_kg,
+       SUM(s.Weight_kg) AS Total_Cargo_kg,
+       CASE
+           WHEN SUM(s.Weight_kg) > v.Capacity_kg THEN 'OVERLOADED'
+           ELSE 'OK'
+       END AS Load_Status
+FROM   Trip t
+JOIN   Vehicle v         ON t.VIN          = v.VIN
+JOIN   Trip_Shipment ts  ON t.Trip_ID      = ts.Trip_ID
+JOIN   Shipment s        ON ts.Shipment_ID = s.Shipment_ID
+GROUP BY t.Trip_ID, v.License_Plate, v.Capacity_kg
+ORDER BY Total_Cargo_kg DESC;
+
+-- Query 11 — Clients with More Than One Shipment
+-- Question: Find clients who placed more than 1 shipment with total count and weight.
+
+SELECT c.Client_ID, c.Name, c.Email,
+       COUNT(s.Shipment_ID) AS Total_Shipments,
+       SUM(s.Weight_kg)     AS Total_Weight_kg
+FROM   Client c
+JOIN   Shipment s ON c.Client_ID = s.Client_ID
+GROUP BY c.Client_ID, c.Name, c.Email
+HAVING COUNT(s.Shipment_ID) > 1
+ORDER BY Total_Shipments DESC;
+
+-- Query 12 — Latest Status Update Per Shipment
+-- Question: For each shipment, show the most recent status log entry (correlated subquery).
+
+SELECT s.Shipment_ID, s.Cargo_Description, s.Status AS Current_Status,
+       ssl."Timestamp" AS Last_Updated, ssl.Location AS Last_Location, ssl.Notes
+FROM   Shipment s
+JOIN   Shipment_Status_Log ssl ON s.Shipment_ID = ssl.Shipment_ID
+WHERE  ssl."Timestamp" = (
+           SELECT MAX(ssl2."Timestamp")
+           FROM   Shipment_Status_Log ssl2
+           WHERE  ssl2.Shipment_ID = s.Shipment_ID
+       )
+ORDER BY ssl."Timestamp" DESC;
+
+
+
+-- Query 13 — Fuel Efficiency Per Vehicle (km/L)
+-- Question: Calculate average fuel efficiency (km per litre) for each vehicle across completed trips.
+
+SELECT v.VIN, v.License_Plate, v.Model,
+       SUM(t.Distance_km)  AS Total_Distance_km,
+       SUM(fl.Quantity_L)  AS Total_Fuel_L,
+       ROUND(SUM(t.Distance_km) / NULLIF(SUM(fl.Quantity_L), 0), 2) AS Avg_kmpl
+FROM   Vehicle v
+JOIN   Trip     t  ON v.VIN    = t.VIN
+JOIN   Fuel_Log fl ON v.VIN    = fl.VIN
+               AND   fl.Trip_ID = t.Trip_ID
+WHERE  t.Status = 'Completed'
+GROUP BY v.VIN, v.License_Plate, v.Model
+ORDER BY Avg_kmpl DESC;
+
+-- Query 14 — Hazardous Shipments Currently In-Transit
+-- Question: List all hazardous In-Transit shipments with driver and vehicle details.
+
+SELECT s.Shipment_ID, s.Cargo_Description, s.Weight_kg,
+       d.Name          AS Driver_Name,
+       d.Phone         AS Driver_Phone,
+       v.License_Plate,
+       v.Type          AS Vehicle_Type,
+       r.Origin, r.Destination
+FROM   Shipment s
+JOIN   Trip_Shipment ts ON s.Shipment_ID    = ts.Shipment_ID
+JOIN   Trip          t  ON ts.Trip_ID       = t.Trip_ID
+JOIN   Driver        d  ON t.Driver_License = d.License_No
+JOIN   Vehicle       v  ON t.VIN            = v.VIN
+JOIN   Route         r  ON t.Route_ID       = r.Route_ID
+WHERE  s.Is_Hazardous = TRUE
+  AND  s.Status       = 'In-Transit';
+
+-- Query 15 — Drivers Who Covered Multiple Routes
+-- Question: Find drivers assigned to more than one distinct route, listing all routes covered.
+
+SELECT d.License_No, d.Name, d.Experience_Years,
+       COUNT(DISTINCT t.Route_ID) AS Distinct_Routes,
+       STRING_AGG(DISTINCT (r.Origin || ' to ' || r.Destination), ' | ')
+           AS Routes_Covered
+FROM   Driver d
+JOIN   Trip  t ON d.License_No = t.Driver_License
+JOIN   Route r ON t.Route_ID   = r.Route_ID
+GROUP BY d.License_No, d.Name, d.Experience_Years
+HAVING COUNT(DISTINCT t.Route_ID) > 1
+ORDER BY Distinct_Routes DESC;

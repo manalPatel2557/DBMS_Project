@@ -1,0 +1,182 @@
+CREATE DATABASE fleetflow;
+
+-- TABLE: Client
+CREATE TABLE Client (
+    Client_ID VARCHAR(20) PRIMARY KEY,
+    Name VARCHAR(100) NOT NULL,
+    Email VARCHAR(100),
+    Phone VARCHAR(15),
+    Billing_Address TEXT,
+    Tax_ID VARCHAR(30),
+    Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    Updated_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_email CHECK (Email LIKE '%@%'),
+    CONSTRAINT chk_phone CHECK (Phone ~ '^[0-9]{10,15}$')
+);
+CREATE INDEX idx_client_name ON Client(Name);
+CREATE INDEX idx_client_email ON Client(Email);
+
+-- TABLE: Vehicle
+CREATE TABLE Vehicle (
+    VIN VARCHAR(17) PRIMARY KEY,
+    License_Plate VARCHAR(20) UNIQUE NOT NULL,
+    Model VARCHAR(50),
+    Type VARCHAR(20) NOT NULL CHECK (Type IN ('Truck', 'Van', 'Tempo', 'Other')),
+    Capacity_kg DECIMAL(10,2) NOT NULL CHECK (Capacity_kg > 0),
+    Fuel_Type VARCHAR(20) NOT NULL CHECK (Fuel_Type IN ('Diesel','Petrol','CNG','Electric')),
+    Status VARCHAR(20) NOT NULL DEFAULT 'Available' CHECK (Status IN ('Available','In-Use', 'Under-Maintenance','Decommissioned')),
+    Odometer DECIMAL(12,2) DEFAULT 0 CHECK (Odometer >= 0),
+    Insurance_Expiry DATE,
+    Registration_Expiry DATE,
+    Maintenance_Interval_km DECIMAL(10,2) NOT NULL CHECK (Maintenance_Interval_km > 0),
+    Current_Location VARCHAR(100),
+    Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    Updated_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_vin_length CHECK (LENGTH(VIN) = 17),
+    CONSTRAINT chk_insurance_future CHECK (Insurance_Expiry > CURRENT_DATE),
+    CONSTRAINT chk_registration_future CHECK (Registration_Expiry > CURRENT_DATE)
+);
+CREATE INDEX idx_vehicle_status ON Vehicle(Status);
+CREATE INDEX idx_vehicle_type ON Vehicle(Type);
+
+-- TABLE: Driver
+CREATE TABLE Driver (
+    License_No VARCHAR(20) PRIMARY KEY,
+    Name VARCHAR(100) NOT NULL,
+    License_Type VARCHAR(10) NOT NULL CHECK (License_Type IN ('LMV','HMV','HGMV')),
+    Availability BOOLEAN DEFAULT TRUE,
+    License_Expiry DATE NOT NULL,
+    Phone VARCHAR(15),
+    Email VARCHAR(100),
+    Experience_Years DECIMAL(3,1) DEFAULT 0 CHECK (Experience_Years >= 0),
+    Address TEXT,
+    Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    Updated_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_license_expiry CHECK (License_Expiry > CURRENT_DATE),
+    CONSTRAINT chk_license_phone CHECK (Phone ~ '^[0-9]{10,15}$')
+);
+CREATE INDEX idx_driver_availability ON Driver (Availability);
+
+-- TABLE: Route
+CREATE TABLE Route (
+    Route_ID VARCHAR(20) PRIMARY KEY,
+    Origin VARCHAR(100) NOT NULL,
+    Destination VARCHAR(100) NOT NULL,
+    Distance_km DECIMAL(10,2) NOT NULL CHECK (Distance_km > 0),
+    Est_Duration_hours DECIMAL(5,2) NOT NULL CHECK (Est_Duration_hours > 0),
+    Avg_Delay_hours DECIMAL(5,2) DEFAULT 0 CHECK (Avg_Delay_hours >= 0),
+    Trip_Count INT DEFAULT 0 CHECK (Trip_Count >= 0),
+    Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    Updated_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (Origin, Destination)
+);
+
+-- TABLE: Shipment
+CREATE TABLE Shipment (
+    Shipment_ID VARCHAR(20) PRIMARY KEY,
+    Client_ID VARCHAR(20) NOT NULL,
+    Cargo_Description TEXT NOT NULL,
+    Weight_kg DECIMAL(10,2) NOT NULL CHECK (Weight_kg > 0),
+    Volume_m3 DECIMAL(10,3) CHECK (Volume_m3 > 0),
+    Is_Fragile BOOLEAN DEFAULT FALSE,
+    Is_Hazardous BOOLEAN DEFAULT FALSE,
+    Status VARCHAR(20) DEFAULT 'Pending' CHECK (Status IN ('Pending','Assigned','Picked-Up','In-Transit', 'Out-For-Delivery','Delivered','Failed-Delivery','Cancelled')),
+    Pickup_Address TEXT NOT NULL,
+    Delivery_Address TEXT NOT NULL,
+    Requested_Date DATE,
+    Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    Updated_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (Client_ID) REFERENCES Client(Client_ID) ON DELETE CASCADE
+);
+CREATE INDEX idx_shipment_client ON Shipment(Client_ID);
+
+-- TABLE: Trip
+CREATE TABLE Trip (
+    Trip_ID VARCHAR(20) PRIMARY KEY,
+    VIN VARCHAR(17) NOT NULL,
+    Driver_License VARCHAR(20) NOT NULL,
+    Route_ID VARCHAR(20) NOT NULL,
+    Status VARCHAR(20) DEFAULT 'Scheduled' CHECK (Status IN ('Scheduled','In-Transit','Delayed','Completed','Cancelled')),
+    Distance_km DECIMAL(10,2),
+    Est_Departure TIMESTAMP,
+    Act_Departure TIMESTAMP,
+    Est_Arrival TIMESTAMP,
+    Act_Arrival TIMESTAMP,
+    Notes TEXT,
+    Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    Updated_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (VIN) REFERENCES Vehicle (VIN) ON DELETE RESTRICT,
+    FOREIGN KEY (Driver_License) REFERENCES Driver (License_No) ON DELETE RESTRICT,
+    FOREIGN KEY (Route_ID) REFERENCES Route(Route_ID) ON DELETE RESTRICT
+);
+CREATE INDEX idx_trip_vehicle ON Trip (VIN);
+
+-- TABLE: Fuel_Log
+CREATE TABLE Fuel_Log (
+    Log_ID VARCHAR(20) PRIMARY KEY,
+    VIN VARCHAR(17) NOT NULL,
+    Driver_License VARCHAR(20) NOT NULL,
+    Quantity_L DECIMAL (8,2) NOT NULL CHECK (Quantity_L > 0),
+    Cost DECIMAL(10,2) NOT NULL CHECK (Cost > 0),
+    Odometer DECIMAL(12,2) NOT NULL CHECK (Odometer >= 0),
+    Refuel_Date TIMESTAMP NOT NULL,
+    Refuel_Location VARCHAR(100),
+    Trip_ID VARCHAR(20),
+    Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (VIN) REFERENCES Vehicle (VIN) ON DELETE CASCADE,
+    FOREIGN KEY (Driver_License) REFERENCES Driver (License_No) ON DELETE CASCADE,
+    FOREIGN KEY (Trip_ID) REFERENCES Trip(Trip_ID) ON DELETE SET NULL
+);
+CREATE INDEX idx_fuel_log_vehicle ON Fuel_Log(VIN);
+CREATE INDEX idx_fuel_log_driver ON Fuel_Log(Driver_License);
+CREATE INDEX idx_fuel_log_refuel_date ON Fuel_Log(Refuel_Date);
+
+-- TABLE: Maintenance
+CREATE TABLE Maintenance (
+    VIN VARCHAR(17) NOT NULL,
+    Maintenance_Date DATE NOT NULL,
+    Type VARCHAR(50) NOT NULL CHECK (Type IN ('Oil-Change', 'Tire-Replacement', 'Engine-Overhaul','General-Service','Repair','Inspection')),
+    Cost DECIMAL(10,2) NOT NULL CHECK (Cost > 0),
+    Service_Provider VARCHAR(100),
+    Odometer DECIMAL(12,2) CHECK (Odometer >= 0),
+    Next_Due_km DECIMAL(10,2),
+    Next_Due_Date DATE,
+    Description TEXT,
+    Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (VIN, Maintenance_Date),
+    FOREIGN KEY (VIN) REFERENCES Vehicle (VIN) ON DELETE CASCADE,
+    CONSTRAINT chk_next_due_future CHECK (Next_Due_Date > Maintenance_Date)
+);
+CREATE INDEX idx_maintenance_vehicle ON Maintenance(VIN);
+CREATE INDEX idx_maintenance_date ON Maintenance(Maintenance_Date);
+CREATE INDEX idx_maintenance_type ON Maintenance(Type);
+
+-- TABLE: Shipment_Status_Log
+CREATE TABLE Shipment_Status_Log (
+    Shipment_ID VARCHAR(20) NOT NULL,
+    Timestamp TIMESTAMP NOT NULL,
+    Status VARCHAR(20) NOT NULL CHECK (Status IN ('Pending','Assigned', 'Picked-Up','In-Transit', 'Out-For-Delivery','Delivered','Failed-Delivery','Cancelled')),
+    Location VARCHAR(100),
+    Notes TEXT,
+    PRIMARY KEY (Shipment_ID, Timestamp),
+    FOREIGN KEY (Shipment_ID) REFERENCES Shipment (Shipment_ID) ON DELETE CASCADE,
+    CONSTRAINT chk_timestamp_not_future CHECK (Timestamp <= CURRENT_TIMESTAMP)
+);
+CREATE INDEX idx_status_log_shipment ON Shipment_Status_Log(Shipment_ID);
+CREATE INDEX idx_status_log_timestamp ON Shipment_Status_Log(Timestamp);
+CREATE INDEX idx_status_log_status ON Shipment_Status_Log(Status);
+
+-- TABLE: Trip_Shipment
+CREATE TABLE Trip_Shipment (
+    Trip_ID VARCHAR(20) NOT NULL,
+    Shipment_ID VARCHAR(20) NOT NULL,
+    Load_Sequence INT NOT NULL CHECK (Load_Sequence > 0),
+    Delivery_Sequence INT NOT NULL CHECK (Delivery_Sequence > 0),
+    PRIMARY KEY (Trip_ID, Shipment_ID),
+    FOREIGN KEY (Trip_ID) REFERENCES Trip(Trip_ID) ON DELETE CASCADE,
+    FOREIGN KEY (Shipment_ID) REFERENCES Shipment(Shipment_ID) ON DELETE CASCADE,
+    UNIQUE (Trip_ID, Load_Sequence),
+    UNIQUE (Trip_ID, Delivery_Sequence)
+);
+CREATE INDEX idx_trip_shipment_trip ON Trip_Shipment(Trip_ID);
+CREATE INDEX idx_trip_shipment_shipment ON Trip_Shipment(Shipment_ID);

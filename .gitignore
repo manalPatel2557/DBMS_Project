@@ -1,0 +1,21 @@
+# macOS system files
+.DS_Store
+.AppleDouble
+.LSOverride
+__MACOSX/
+._*
+
+# Files that might be created on macOS
+.DocumentRevisions-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# IDEs and editors
+.idea/
+.vscode/
+
+# Archive files
+*.zip
+*.tar.gz
